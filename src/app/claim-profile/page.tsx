@@ -39,6 +39,9 @@ const InnerClaimProfilePage = () => {
   // Email verification: set once a code has been emailed; the next submit sends the claim with that code.
   const [codeSentTo, setCodeSentTo] = useState<string | null>(null);
   const [code, setCode] = useState('');
+  // Masked email on file for this listing; when used, the code goes to that address (the page never sees it in full).
+  const [emailHint, setEmailHint] = useState<string | null>(null);
+  const [useListingEmail, setUseListingEmail] = useState(false);
   const [profileImage, setProfileImage] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
 
@@ -111,6 +114,10 @@ const InnerClaimProfilePage = () => {
         if (details.category && isCustomIndustry(details.category)) {
           setCustomIndustry(details.category);
         }
+        if (details.email_hint) {
+          setEmailHint(details.email_hint);
+          setUseListingEmail(true);
+        }
 
         // Show the headshot immediately from its URL; fetch the File in the
         // background so submission still uploads it (empty until the API returns it).
@@ -176,9 +183,9 @@ const InnerClaimProfilePage = () => {
   const sendCode = async () => {
     try {
       setLoading(true);
-      const email = formData.email.trim();
-      await api.sendClaimCode(parseInt(profileId!, 10), email);
-      setCodeSentTo(email);
+      const email = useListingEmail ? '' : formData.email.trim();
+      await api.sendClaimCode(parseInt(profileId!, 10), email, useListingEmail);
+      setCodeSentTo(useListingEmail ? emailHint : email);
       setCode('');
       toast.success(`We sent a 6-digit code to ${email}`);
     } catch (error) {
@@ -198,7 +205,7 @@ const InnerClaimProfilePage = () => {
 
     // Validate required fields
     const requiredFields: (keyof ClaimProfileFormData)[] = ['company_name', 'first_name', 'last_name', 'website', 'linkedin_url', 'email', 'industry', 'profile_use'];
-    const missingFields = requiredFields.filter(field => !formData[field].trim());
+    const missingFields = requiredFields.filter(field => !formData[field].trim() && !(field === 'email' && useListingEmail));
     
     if (missingFields.length > 0) {
       toast.error('Please fill in all required fields');
@@ -227,10 +234,11 @@ const InnerClaimProfilePage = () => {
         last_name: formData.last_name,
         website: formData.website,
         linkedin: formData.linkedin_url,
-        email: formData.email,
+        email: useListingEmail ? '' : formData.email,
         industry: formData.industry,
         profile_use: formData.profile_use,
-        verification_code: code.trim()
+        verification_code: code.trim(),
+        use_listing_email: useListingEmail
       }, profileImage);
 
       if (result.success) {
@@ -417,16 +425,29 @@ const InnerClaimProfilePage = () => {
                   Email Address *
                 </label>
                 <input
-                  type="email"
+                  type={useListingEmail ? 'text' : 'email'}
                   id="email"
-                  value={formData.email}
+                  value={useListingEmail ? emailHint ?? '' : formData.email}
                   onChange={(e) => handleInputChange('email', e.target.value)}
-                  readOnly={!!codeSentTo}
+                  readOnly={useListingEmail || !!codeSentTo}
                   className="w-full px-4 py-3 bg-white border border-gray-300 rounded-lg text-black placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500 read-only:bg-gray-100 read-only:text-gray-600"
                   placeholder="your@email.com"
-                  required
+                  required={!useListingEmail}
                 />
-                <p className="mt-2 text-xs text-gray-400">We&apos;ll email you a code to verify this address.</p>
+                <p className="mt-2 text-xs text-gray-400">
+                  {useListingEmail
+                    ? 'This is the email we have on file for you. We’ll send a code to it to confirm it’s you.'
+                    : 'We’ll email you a code to verify this address.'}
+                </p>
+                {emailHint && !codeSentTo && (
+                  <button
+                    type="button"
+                    onClick={() => setUseListingEmail(!useListingEmail)}
+                    className="mt-1 text-xs text-gray-300 underline hover:text-white"
+                  >
+                    {useListingEmail ? 'Not your email anymore? Use a different one' : 'Use the email on file instead'}
+                  </button>
+                )}
               </div>
 
               {/* Profile Use */}
@@ -525,7 +546,7 @@ const InnerClaimProfilePage = () => {
                     <button type="button" onClick={sendCode} disabled={loading} className="text-gray-300 underline hover:text-white disabled:opacity-50">
                       Resend code
                     </button>
-                    <button type="button" onClick={() => { setCodeSentTo(null); setCode(''); }} className="text-gray-300 underline hover:text-white">
+                    <button type="button" onClick={() => { setCodeSentTo(null); setCode(''); setUseListingEmail(false); }} className="text-gray-300 underline hover:text-white">
                       Use a different email
                     </button>
                   </div>

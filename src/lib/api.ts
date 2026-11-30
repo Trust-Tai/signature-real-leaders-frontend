@@ -13,6 +13,7 @@ export interface PostProfileResponse {
   headshot?: string;
   category?: string;
   associated_user?: boolean | number;
+  email_hint?: string; // masked email on file, e.g. "e•••@company.com"
   [key: string]: unknown;
 }
 
@@ -967,11 +968,12 @@ export const api = {
   },
 
   // Emails a 6-digit code that claimProfile must include as verification_code.
-  async sendClaimCode(id: number, email: string) {
+  // useListingEmail: send it to the email on file for the listing instead of `email`.
+  async sendClaimCode(id: number, email: string, useListingEmail = false) {
     return request<{ success: boolean; message?: string }>('/claim-profile/send-code', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, email }),
+      body: JSON.stringify({ id, email, use_listing_email: useListingEmail }),
     });
   },
 
@@ -986,6 +988,7 @@ export const api = {
     industry: string;
     profile_use: string;
     verification_code: string;
+    use_listing_email: boolean;
   }, image?: File | null) {
     // Use the external API endpoint for claim profile
     const url = API_ENDPOINTS.CLAIM_PROFILE;
@@ -1006,6 +1009,7 @@ export const api = {
         formData.append('industry', payload.industry);
         formData.append('profile_use', payload.profile_use);
         formData.append('verification_code', payload.verification_code);
+        formData.append('use_listing_email', payload.use_listing_email ? '1' : '');
         formData.append('image', image);
 
         response = await fetch(url, {
