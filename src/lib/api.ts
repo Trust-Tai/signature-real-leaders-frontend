@@ -966,6 +966,15 @@ export const api = {
     return data as PostProfileResponse;
   },
 
+  // Emails a 6-digit code that claimProfile must include as verification_code.
+  async sendClaimCode(id: number, email: string) {
+    return request<{ success: boolean; message?: string }>('/claim-profile/send-code', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, email }),
+    });
+  },
+
   async claimProfile(payload: {
     id: number;
     company_name: string;
@@ -976,6 +985,7 @@ export const api = {
     email: string;
     industry: string;
     profile_use: string;
+    verification_code: string;
   }, image?: File | null) {
     // Use the external API endpoint for claim profile
     const url = API_ENDPOINTS.CLAIM_PROFILE;
@@ -995,6 +1005,7 @@ export const api = {
         formData.append('email', payload.email);
         formData.append('industry', payload.industry);
         formData.append('profile_use', payload.profile_use);
+        formData.append('verification_code', payload.verification_code);
         formData.append('image', image);
 
         response = await fetch(url, {

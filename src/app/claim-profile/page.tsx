@@ -36,6 +36,9 @@ const InnerClaimProfilePage = () => {
   });
 
   const [customIndustry, setCustomIndustry] = useState('');
+  // Email verification: set once a code has been emailed; the next submit sends the claim with that code.
+  const [codeSentTo, setCodeSentTo] = useState<string | null>(null);
+  const [code, setCode] = useState('');
   const [profileImage, setProfileImage] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
 
@@ -99,7 +102,8 @@ const InnerClaimProfilePage = () => {
           ...prev,
           first_name: details.first_name || prev.first_name,
           last_name: details.last_name || prev.last_name,
-          company_name: details.company || prev.company_name,
+          // Some listings (e.g. Real Estate 2026) store the company as office_name and leave company empty.
+          company_name: details.company || (details.office_name as string) || prev.company_name,
           website: details.website || prev.website,
           industry: details.category || prev.industry,
         }));
@@ -169,6 +173,21 @@ const InnerClaimProfilePage = () => {
     setImagePreview(null);
   };
 
+  const sendCode = async () => {
+    try {
+      setLoading(true);
+      const email = formData.email.trim();
+      await api.sendClaimCode(parseInt(profileId!, 10), email);
+      setCodeSentTo(email);
+      setCode('');
+      toast.success(`We sent a 6-digit code to ${email}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'We could not send the code. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
@@ -186,9 +205,21 @@ const InnerClaimProfilePage = () => {
       return;
     }
 
+    // Step 1: email a code to verify the address before anything is saved.
+    if (!codeSentTo) {
+      await sendCode();
+      return;
+    }
+
+    // Step 2: submit the claim with the code.
+    if (!/^\d{6}$/.test(code.trim())) {
+      toast.error('Please enter the 6-digit code from your email');
+      return;
+    }
+
     try {
       setLoading(true);
-      
+
       const result = await api.claimProfile({
         id: parseInt(profileId, 10),
         company_name: formData.company_name,
@@ -198,7 +229,8 @@ const InnerClaimProfilePage = () => {
         linkedin: formData.linkedin_url,
         email: formData.email,
         industry: formData.industry,
-        profile_use: formData.profile_use
+        profile_use: formData.profile_use,
+        verification_code: code.trim()
       }, profileImage);
 
       if (result.success) {
@@ -217,6 +249,8 @@ const InnerClaimProfilePage = () => {
         setCustomIndustry('');
         setProfileImage(null);
         setImagePreview(null);
+        setCodeSentTo(null);
+        setCode('');
       } else {
         toast.error(result.message || 'Failed to submit profile claim');
       }
@@ -387,10 +421,12 @@ const InnerClaimProfilePage = () => {
                   id="email"
                   value={formData.email}
                   onChange={(e) => handleInputChange('email', e.target.value)}
-                  className="w-full px-4 py-3 bg-white border border-gray-300 rounded-lg text-black placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500"
+                  readOnly={!!codeSentTo}
+                  className="w-full px-4 py-3 bg-white border border-gray-300 rounded-lg text-black placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500 read-only:bg-gray-100 read-only:text-gray-600"
                   placeholder="your@email.com"
                   required
                 />
+                <p className="mt-2 text-xs text-gray-400">We&apos;ll email you a code to verify this address.</p>
               </div>
 
               {/* Profile Use */}
@@ -468,13 +504,41 @@ const InnerClaimProfilePage = () => {
                 )}
               </div>
 
+              {/* Verification code (after the code is emailed) */}
+              {codeSentTo && (
+                <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-4 mt-6">
+                  <label htmlFor="verification_code" className="block text-sm font-medium text-gray-200 mb-2">
+                    Enter the 6-digit code we sent to <span className="text-white font-semibold break-all">{codeSentTo}</span>
+                  </label>
+                  <input
+                    type="text"
+                    id="verification_code"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    autoFocus
+                    className="w-full px-4 py-3 bg-white border border-gray-300 rounded-lg text-black text-center text-xl tracking-[0.5em] placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500"
+                    placeholder="••••••"
+                  />
+                  <div className="mt-3 flex justify-between text-sm">
+                    <button type="button" onClick={sendCode} disabled={loading} className="text-gray-300 underline hover:text-white disabled:opacity-50">
+                      Resend code
+                    </button>
+                    <button type="button" onClick={() => { setCodeSentTo(null); setCode(''); }} className="text-gray-300 underline hover:text-white">
+                      Use a different email
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Submit Button */}
               <button
                 type="submit"
                 disabled={loading}
                 className="w-full bg-red-600 hover:bg-red-700 disabled:bg-red-600/50 text-white font-semibold py-3 px-6 rounded-lg transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 focus:ring-offset-black mt-6"
               >
-                {loading ? 'Submitting...' : 'Claim Profile'}
+                {loading ? 'Please wait...' : codeSentTo ? 'Verify & Claim Profile' : 'Claim Profile'}
               </button>
             </form>
           </div>
